@@ -1,0 +1,116 @@
+# 1. Default deny all incoming traffic to every Pod in shoplite
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: default-deny-ingress
+  namespace: shoplite
+spec:
+  podSelector: {}
+  policyTypes:
+    - Ingress
+---
+# 2. Allow traffic from anywhere (NodePort) to frontend on port 8080
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-frontend-ingress
+  namespace: shoplite
+spec:
+  podSelector:
+    matchLabels:
+      app: frontend
+  policyTypes:
+    - Ingress
+  ingress:
+    - ports:
+        - protocol: TCP
+          port: 8080
+---
+# 3. Allow frontend to reach catalog, inventory, and orders
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-frontend-to-backends
+  namespace: shoplite
+spec:
+  podSelector:
+    matchExpressions:
+      - key: app
+        operator: In
+        values: ["catalog", "inventory", "orders"]
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app: frontend
+      ports:
+        - protocol: TCP
+          port: 3000
+        - protocol: TCP
+          port: 8081
+        - protocol: TCP
+          port: 8082
+---
+# 4. Allow orders to reach catalog and inventory
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-orders-to-backends
+  namespace: shoplite
+spec:
+  podSelector:
+    matchExpressions:
+      - key: app
+        operator: In
+        values: ["catalog", "inventory"]
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app: orders
+      ports:
+        - protocol: TCP
+          port: 3000
+        - protocol: TCP
+          port: 8081
+---
+# 5. Allow catalog, inventory, and orders to reach postgres:5432
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-backends-to-postgres
+  namespace: shoplite
+spec:
+  podSelector:
+    matchLabels:
+      app: postgres
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - podSelector:
+            matchExpressions:
+              - key: app
+                operator: In
+                values: ["catalog", "inventory", "orders"]
+      ports:
+        - protocol: TCP
+          port: 5432
+---
+# 6. Block all outgoing (egress) traffic from postgres (no internet)
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: deny-postgres-egress
+  namespace: shoplite
+spec:
+  podSelector:
+    matchLabels:
+      app: postgres
+  policyTypes:
+    - Egress
+  egress: []

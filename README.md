@@ -159,3 +159,63 @@ of their SHA256 checksums on the production server.
 ### Deployment Evidence
 
 See [Phase 2 Acceptance Evidence](docs/evidence/phase2.md).
+
+---
+
+## Phase 3 — Kubernetes Deployment (`k8s/`)
+
+### Architecture & Isolation
+
+- **Namespace:** `shoplite`
+- **Database:** PostgreSQL 17 `StatefulSet` (`postgres-0`) with a 1Gi `PersistentVolumeClaim` and `ClusterIP` Service (`postgres:5432`)
+- **Backends:** `catalog` (Node.js, port `3000`), `inventory` (Go, port `8081`), and `orders` (Java 21, port `8082`) running 2 replicas each behind `ClusterIP` Services
+- **Frontend:** React + Nginx (`2` replicas, non-root UID `100` on port `8080`) exposed externally only via `NodePort` `30080`
+- **Network Isolation:** Calico CNI with default-deny ingress, strict service-to-service ingress rules, and full egress block on PostgreSQL
+
+### 1. Prepare Cluster (with Calico CNI)
+
+```bash
+kind create cluster --config shoplite-kind.yaml
+kubectl apply -f https://raw.githubusercontent.com/projectcalico/calico/v3.28.0/manifests/calico.yaml
+```
+
+### 2. Create Namespace & Secrets
+
+See [docs/secrets.example.yaml](docs/secrets.example.yaml) for the secret structure. Real credentials are created out-of-band and never committed to Git:
+
+```bash
+kubectl apply -f k8s/00-namespace.yaml
+
+kubectl create secret generic shoplite-db \
+  -n shoplite \
+  --from-literal=POSTGRES_USER=shopuser \
+  --from-literal=POSTGRES_PASSWORD='<YOUR_PASSWORD>' \
+  --from-literal=POSTGRES_DB=shopdb \
+  --from-literal=DB_USER=shopuser \
+  --from-literal=DB_PASSWORD='<YOUR_PASSWORD>'
+```
+
+### 3. Deploy the Stack
+
+```bash
+kubectl apply -f k8s/
+kubectl get pods,svc,pvc,networkpolicy -n shoplite
+```
+
+### 4. Access the Application Locally
+
+```bash
+kubectl port-forward -n shoplite svc/frontend 8080:80
+```
+
+Open `http://localhost:8080` in your browser.
+
+### 5. Tear Down
+
+```bash
+kubectl delete namespace shoplite
+```
+
+### Kubernetes Evidence
+
+See [Phase 3 Kubernetes Acceptance Evidence](docs/evidence/k8s-tests.md).
