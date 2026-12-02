@@ -162,15 +162,21 @@ See [Phase 2 Acceptance Evidence](docs/evidence/phase2.md).
 
 ---
 
-## Phase 3 — Kubernetes Deployment (`k8s/`)
+## Phase 3 — Kubernetes Deployment (`k8s/`) & Path-Based Ingress
 
 ### Architecture & Isolation
 
 - **Namespace:** `shoplite`
 - **Database:** PostgreSQL 17 `StatefulSet` (`postgres-0`) with a 1Gi `PersistentVolumeClaim` and `ClusterIP` Service (`postgres:5432`)
 - **Backends:** `catalog` (Node.js, port `3000`), `inventory` (Go, port `8081`), and `orders` (Java 21, port `8082`) running 2 replicas each behind `ClusterIP` Services
-- **Frontend:** React + Nginx (`2` replicas, non-root UID `100` on port `8080`) exposed externally only via `NodePort` `30080`
-- **Network Isolation:** Calico CNI with default-deny ingress, strict service-to-service ingress rules, and full egress block on PostgreSQL
+- **Frontend:** React + Nginx (`2` replicas, non-root UID `100` on port `8080`) exposed externally via `NodePort` `30080` and Ingress `/`
+- **Ingress Controller:** Traefik running in the `traefik` namespace (`IngressClass: traefik`)
+- **Path-Based Routing (`shoplift-path-ingress`):**
+  - `/` $\rightarrow$ `frontend:80`
+  - `/api/catalog` $\rightarrow$ `catalog:3000`
+  - `/api/inventory` $\rightarrow$ `inventory:8081`
+  - `/api/orders` $\rightarrow$ `orders:8082`
+- **Network Isolation:** Calico CNI with `default-deny-ingress`, strict service-to-service ingress rules (`allow-frontend-ingress`, `allow-frontend-to-backends`, `allow-orders-to-backends`, `allow-backends-to-postgres`), and full egress block on PostgreSQL (`deny-postgres-egress`)
 
 ### 1. Prepare Cluster (with Calico CNI)
 
@@ -195,20 +201,33 @@ kubectl create secret generic shoplite-db \
   --from-literal=DB_PASSWORD='<YOUR_PASSWORD>'
 ```
 
-### 3. Deploy the Stack
+### 3. Deploy the Stack & Path-Based Ingress
 
 ```bash
 kubectl apply -f k8s/
-kubectl get pods,svc,pvc,networkpolicy -n shoplite
+kubectl apply -f shoplift-ingress/values.yaml
+kubectl get pods,ingress,services,deployments,networkpolicies -n shoplite -o wide
 ```
 
-### 4. Access the Application Locally
+### 4. Access & Verify Path Routing Locally
+
+Forward Traefik's HTTP entrypoint to local port `8080`:
 
 ```bash
-kubectl port-forward -n shoplite svc/frontend 8080:80
+kubectl port-forward -n traefik svc/traefik 8080:80
 ```
 
-Open `http://localhost:8080` in your browser.
+Test the configured Ingress routes:
+
+```bash
+for p in "/" "/api/catalog" "/api/inventory" "/api/orders"; do
+  echo "$p -> $(curl -s -o /dev/null -w "%{http_code}" "http://127.0.0.1:8080$p")"
+done
+```
+
+- `/` returns `200` (served by `frontend`, permitted by `allow-frontend-ingress`).
+- `/api/catalog`, `/api/inventory`, and `/api/orders` return `504` (Gateway Timeout) when accessed directly via Traefik because `default-deny-ingress` isolates backend services so only `frontend` and `orders` pods can reach them internally.
+- Open `http://localhost:8080` in your browser to use the storefront.
 
 ### 5. Tear Down
 
@@ -218,4 +237,6 @@ kubectl delete namespace shoplite
 
 ### Kubernetes Evidence
 
-See [Phase 3 Kubernetes Acceptance Evidence](docs/evidence/k8s-tests.md).
+- [Phase 3 Kubernetes Acceptance Evidence](docs/evidence/k8s-tests.md)
+- [Path-Based Ingress & Network Isolation Test Evidence on Local machine](docs/evidence/local-ingress-routing-tests.md)
+
