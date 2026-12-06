@@ -246,7 +246,7 @@ minikube addons enable metallb -p shoplite
 minikube addons enable metrics-server -p shoplite
 kubectl apply -f k8s/metallb/metallb-config.yaml
 
-helm repo add traefik "https://${T}/charts"
+helm repo add traefik "https://github.io/charts"
 helm repo update
 helm upgrade --install traefik traefik/traefik --namespace traefik --create-namespace
 ```
