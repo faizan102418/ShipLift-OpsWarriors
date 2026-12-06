@@ -241,7 +241,7 @@ kubectl delete namespace shoplite
 
 ### 1. Set Up MetalLB, Traefik & Metrics Server
 
-\`\`\`bash
+```bash
 minikube addons enable metallb -p shoplite
 minikube addons enable metrics-server -p shoplite
 kubectl apply -f k8s/metallb/metallb-config.yaml
@@ -249,29 +249,29 @@ kubectl apply -f k8s/metallb/metallb-config.yaml
 helm repo add traefik "https://${T}/charts"
 helm repo update
 helm upgrade --install traefik traefik/traefik --namespace traefik --create-namespace
-\`\`\`
+```
 
 ### 2. Deploy Workloads, Ingress, HPAs & Backup CronJob
 
-\`\`\`bash
+```bash
 kubectl apply -f k8s/
 kubectl get pods,svc,ingress,hpa,cronjob,pvc -n shoplite
-\`\`\`
+```
 
 ### Why PostgreSQL Has No HorizontalPodAutoscaler
 Stateless services (\`frontend\`, \`catalog\`, \`inventory\`, \`orders\`) scale horizontally because any replica can handle requests independently. PostgreSQL uses a single \`ReadWriteOnce\` volume (\`pgdata-postgres-0\`); adding extra Pods to a standalone database causes volume attachment conflicts and data corruption without dedicated primary-replica streaming replication and connection pooling.
 
 ### 3. Run the Load Test
 
-\`\`\`bash
+```bash
 kubectl scale deployment loadgen -n shoplite --replicas=2
 kubectl get hpa -n shoplite -w
 kubectl scale deployment loadgen -n shoplite --replicas=0
-\`\`\`
+```
 
 ### 4. Trigger & Restore a Backup
 
-\`\`\`bash
+```bash
 # Trigger manual backup
 kubectl create job --from=cronjob/db-backup db-backup-now -n shoplite
 kubectl logs -n shoplite job/db-backup-now
@@ -280,7 +280,7 @@ kubectl logs -n shoplite job/db-backup-now
 kubectl run db-restore-test -n shoplite -l app=db-backup --rm -i --restart=Never \\
   --image=postgres:17-alpine \\
   --overrides='{"spec":{"containers":[{"name":"restore","image":"postgres:17-alpine","command":["sh","-c","LATEST=\$(ls -1t /backups/shopdb-*.sql.gz | head -n1); PGPASSWORD=<YOUR_PASSWORD> psql -h postgres -U shopuser -d postgres -c \"DROP DATABASE IF EXISTS restore_check;\" -c \"CREATE DATABASE restore_check;\"; gunzip -c \"\$LATEST\" | PGPASSWORD=<YOUR_PASSWORD> psql -h postgres -U shopuser -d restore_check"],"volumeMounts":[{"name":"backups","mountPath":"/backups"}]}],"volumes":[{"name":"backups","persistentVolumeClaim":{"claimName":"db-backups"}}]}}'
-\`\`\`
+```
 
 
 ### Kubernetes Evidence
